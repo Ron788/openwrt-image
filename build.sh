@@ -8,12 +8,12 @@ set -euo pipefail
 # Image Builder вызывает chown, и в контейнерах/песочницах он может быть
 # запрещён. Если доступен user namespace, перезапускаемся в нём: внутри
 # uid 0 с правами root, файлы на диске при этом остаются вашими.
-if [[ $EUID -ne 0 && -z "${OPENWRT_IMAGEBUILDER_IN_NS:-}" ]] &&
-   command -v unshare >/dev/null 2>&1 &&
-   unshare -r true 2>/dev/null; then
-    export OPENWRT_IMAGEBUILDER_IN_NS=1
-    exec unshare -r -- "$(readlink -f -- "${BASH_SOURCE[0]}")" "$@"
-fi
+# if [[ $EUID -ne 0 && -z "${OPENWRT_IMAGEBUILDER_IN_NS:-}" ]] &&
+#    command -v unshare >/dev/null 2>&1 &&
+#    unshare -r true 2>/dev/null; then
+#     export OPENWRT_IMAGEBUILDER_IN_NS=1
+#     exec unshare -r -- "$(readlink -f -- "${BASH_SOURCE[0]}")" "$@"
+# fi
 
 # --- Что собираем ---------------------------------------------------------
 # Без изменения этих параметров сборка повторяет официальный образ
@@ -87,6 +87,12 @@ fi
 ARCH_PACKAGES="$(grep -m1 '^CONFIG_TARGET_ARCH_PACKAGES=' "$BUILDER_DIR/.config" | cut -d'"' -f2 || true)"
 [[ -n "$ARCH_PACKAGES" ]] || die "не удалось определить архитектуру пакетов"
 
+# Makefile Image Builder'а в рецепте image сбрасывает MAKEFLAGS, поэтому
+# CONFIG_SIGNATURE_CHECK= с командной строки не доходит до вложенного make:
+# там снова читается .config и проверка подписей включается обратно. Патчим
+# .config, чтобы отключение действовало на всех уровнях сборки.
+sed -i '/^CONFIG_SIGNATURE_CHECK=/d' "$BUILDER_DIR/.config"
+
 echo "==> Скачиваю steer-core"
 STEER_CORE_URL="$(curl -fsSL --retry 3 https://api.github.com/repos/splify2/steer/releases/latest \
     | grep -oE 'https://[^"]*/steer-core-[^"]*\.apk' \
@@ -111,6 +117,18 @@ mkdir -p "$BUILDER_DIR/packages"
 rm -f "$BUILDER_DIR/packages/steer-core-"*.apk "$BUILDER_DIR/packages/luci-app-steer-"*.apk
 cp "$DOWNLOADS_DIR/$STEER_CORE_FILE" "$BUILDER_DIR/packages/$STEER_CORE_PKG"
 cp "$DOWNLOADS_DIR/$LUCI_STEER_FILE" "$BUILDER_DIR/packages/$LUCI_STEER_PKG"
+
+# Makefile Builder'а генерирует индекс с подавленными stderr и `|| true`,
+# поэтому любая ошибка apk mkndx превращается в отсутствие packages.adb и
+# невнятное "no such package" дальше. Генерируем индекс явно, чтобы ошибка
+# была видна сразу.
+echo "==> Собираю индекс пакетов"
+(
+    cd "$BUILDER_DIR/packages"
+    rm -f packages.adb
+    "$BUILDER_DIR/staging_dir/host/bin/apk" mkndx --allow-untrusted \
+        --output packages.adb *.apk
+)
 
 [[ -f "$REPO_DIR/files/etc/uci-defaults/99-steer-migrate" ]] ||
     die "не найден $REPO_DIR/files/etc/uci-defaults/99-steer-migrate"
@@ -178,8 +196,7 @@ echo "    Пакеты:  $IMAGE_PACKAGES"
 make -C "$BUILDER_DIR" -j"$(nproc)" image \
     PROFILE="$PROFILE" \
     PACKAGES="$IMAGE_PACKAGES" \
-    FILES="$REPO_DIR/files" \
-    CONFIG_SIGNATURE_CHECK=
+    FILES="$REPO_DIR/files"
 
 BIN_DIR="$BUILDER_DIR/bin/targets/${TARGET}/${SUBTARGET}"
 echo
