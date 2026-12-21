@@ -1,0 +1,19 @@
+# Загружаемые архивы, пакеты и исходники — всё это скачивает build.sh.
+/downloads/
+
+# Распакованный Image Builder.
+/openwrt-imagebuilder-*/
+
+# Файлы tunnelgate, которые build.sh генерирует из downloads/tunnelgate
+# на каждой сборке. Исходник — сам репозиторий tunnelgate.
+/files/etc/tunnelgate/
+/files/usr/share/tunnelgate/
+/files/etc/init.d/tunnelgate
+/files/etc/rc.d/S95tunnelgate
+/files/etc/sysupgrade.conf
+
+# Служебные файлы ОС и редакторов.
+.DS_Store
+Thumbs.db
+*.swp
+*~
