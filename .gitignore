@@ -10,7 +10,6 @@
 /files/usr/share/tunnelgate/
 /files/etc/init.d/tunnelgate
 /files/etc/rc.d/S95tunnelgate
-/files/etc/sysupgrade.conf
 
 # Служебные файлы ОС и редакторов.
 .DS_Store
